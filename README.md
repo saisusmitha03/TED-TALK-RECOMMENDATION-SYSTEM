@@ -47,7 +47,7 @@ There are thousands of TED Talks and little time to watch them. This project rec
 |---|---|
 | Talks in the collection | **4,005** |
 | Final model | **Hybrid: 40% collaborative + 60% content** (10 neighbours, text = title + description + tags) |
-| Precision@5 (hybrid) | **0.272**, about 2.4 to 2.5 times Random (0.111) |
+| Precision@5 (hybrid) | **0.272**, about 2.4 times Random (0.111) |
 | Recall@5 (hybrid) | **0.679** |
 | Hit rate@5 (hybrid) | **0.916** (9 in 10 viewers get at least one hidden favourite in their top 5) |
 | Best possible Precision@5 in this test | 0.40, so the hybrid reaches about 68% of the ceiling |
@@ -82,7 +82,7 @@ flowchart LR
 |---|---|
 | 🏠 **Home** | See what the system is, project numbers, how well the final model performs, a topic chart and the most-watched talks |
 | 🔎 **Similar to a Talk** | Search or pick a talk (or use quick-pick and 🎲 Surprise me) and get its closest matches |
-| 🎯 **Personal Picks** | Choose Hybrid, Content-based or Collaborative, or compare all three side by side. Works for returning viewers (user ID) and new viewers (interests and ratings) |
+| 🎯 **Personal Picks** | Choose Hybrid, Content-based or Collaborative, or compare all three side by side. Works for returning viewers (user ID 1 to 24) and new viewers (interests and ratings) |
 | ℹ️ **How It Works** | Models in plain English, the evaluation results, the weight experiment and the limitations |
 
 - **Rich recommendation cards:** title, speaker, event, views, topic tags, short description, a Match bar, a line explaining which topics were shared with your taste, and a ▶ Watch on TED link.
@@ -138,7 +138,7 @@ The browser opens automatically. If it doesn't, go to <http://localhost:8501>. K
 
 **To follow the work step by step**, open the notebooks in `notebooks/` and run them in order, 01 to 10.
 
-**Requirements:** Python 3.13 (earlier 3.x versions should also work), `streamlit`, `pandas`, `numpy`, `scikit-learn`, `matplotlib`, `seaborn`, `ipykernel`.
+**Requirements:** Python 3.13, `streamlit`, `pandas`, `numpy`, `scikit-learn`, `matplotlib`, `seaborn`, `ipykernel`, `reportlab` (all listed in `requirements.txt`).
 
 ---
 
@@ -169,7 +169,7 @@ Susmitha/
 │   ├── 08_collaborative_filtering.ipynb
 │   ├── 09_hybrid_recommendation.ipynb
 │   └── 10_model_evaluation.ipynb
-├── reports/                                 result tables saved by Task 10
+├── reports/                                 PDF and CSV result files from Tasks 7 and 10
 └── screenshots/                             app screenshots (Task 11)
 ```
 
@@ -183,10 +183,10 @@ Susmitha/
 - **Key columns:** `talk_id`, `title`, `speaker_1`, `description`, `topics`, `transcript`, `views`, `url`
 
 **Simulated viewer data (Task 7)**
-- 24 simulated viewers and 24 real TED talks (6 each from Technology, Education, Health and Environment)
+- 24 simulated viewers (user IDs 1 to 24) and 24 real TED talks (6 each from Technology, Education, Health and Environment)
 - 181 interactions: 164 rows with a rating and 17 bookmark-only rows
 - The user-talk matrix is 71.5% empty (sparse)
-- Generated with simple behaviour rules and a fixed random seed (42)
+- Generated with simple behaviour rules and a fixed random seed (42). Every row is marked `data_source = simulated`.
 
 ---
 
@@ -229,8 +229,8 @@ Susmitha/
 | Do schools kill creativity? | 0.25 to 0.32 | Mostly education, one weak match |
 
 ### Task 5: Content-Based Engine
-- Reproduces the Task 4 results exactly (0.322 to 0.249 for the schools talk).
-- TF-IDF is built once (about 7.7 seconds); each recommendation is then a fast lookup.
+- The reusable function `recommend_talks(title)` reproduces the Task 4 results exactly (0.322 to 0.249 for the schools talk).
+- TF-IDF is built once (about 7.7 seconds); each recommendation is then a fast lookup (about 0.006 seconds).
 - Capital letters and extra spaces are ignored. Misspelled titles give "Did you mean" suggestions; empty or non-text input gives a clear message.
 - Scores rank one talk's results only and should not be compared across talks.
 
@@ -248,7 +248,7 @@ The transcript added noise (long spoken text outweighed the subject), so **Exper
 
 ### Task 7: Simulated Data
 - Rules: viewers mostly rate their favourite interest 4 or 5 and other topics lower; some watch more than others; loved talks are bookmarked more often.
-- Because the rules were written by hand, "people like their favourite topics" is built in, not discovered.
+- Viewers rated their favourite-interest talks much higher (average 4.36) than other talks (average 2.04). Because the rules were written by hand, this pattern is built in, not discovered.
 
 ### Task 8: Collaborative Filtering
 - Cosine similarity between viewers' rating rows (blanks filled with 0); predicted rating = similarity-weighted average of neighbours' ratings.
@@ -295,13 +295,14 @@ Precision rose to 0.4 and then fell. Between weights 0.2 and 0.6 it stays betwee
 
 **Cold start.** For brand-new viewers none of the models gave a meaningful advantage over random guessing, and a popularity fallback did worse than Random. This is why the app uses onboarding (interests or a few ratings).
 
-**Scope of these numbers.** Only the 24 talks with ratings can be judged, because an unrated talk is unknown, not irrelevant. The app applies the same method (0.4 / 0.6, 10 neighbours, title + description + tags) to all 4,005 talks. It uses word pairs in TF-IDF and scales scores across the full talk list, so the figures above describe the method rather than a measured accuracy for every talk shown in the app.
+**Scope of these numbers.** Only the 24 talks with ratings can be judged, because an unrated talk is unknown, not irrelevant. The app follows the same Task 9 and Task 10 method (0.4 / 0.6 blend, 10 neighbours, title + description + tags, top 20 from each model before blending). The collaborative part can only suggest the 24 rated talks, while the content part searches all 4,005 talks.
 
 ---
 
 ## Limitations
 
 - **Simulated data:** ratings were generated with rules written for this project, not collected from real viewers.
+- **Only 24 rated talks:** the collaborative model can only suggest those 24 talks, so it adds nothing for the other 3,981.
 - **Small data:** 24 viewers, 24 rated talks, 164 ratings, about 71% of the matrix empty. Collaborative predictions can rest on one or two neighbours.
 - **Evaluation scope:** only talks with ratings could be judged, and results vary by about 0.02 to 0.03 between splits.
 - **Cold start:** new viewers get no benefit from any model without onboarding.

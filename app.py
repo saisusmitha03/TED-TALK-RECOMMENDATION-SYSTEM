@@ -7,6 +7,7 @@ Pages:
   3. Personal Picks       - interests or ratings -> content, collaborative, hybrid or compare
   4. How It Works         - models explained, Task 10 results, limitations
 
+The models follow Task 9 (hybrid) and the final configuration chosen in Task 10.
 Note: the user-interaction data is SIMULATED (created in Task 7).
 """
 
@@ -36,7 +37,8 @@ PROJECT_LINE = "Infosys Springboard Internship Project"  # shown in the footer
 
 # Final configuration chosen in Task 10
 LIKE_THRESHOLD = 4          # a rating of 4 or more counts as "I liked this talk"
-NEIGHBOURS = 10             # how many similar users we listen to
+NEIGHBOURS = 10             # how many similar viewers we listen to
+POOL_SIZE = 20              # top talks taken from each model before blending (Task 9)
 DEFAULT_HYBRID_WEIGHT = 0.4 # share given to collaborative filtering (content gets 0.6)
 
 
@@ -300,13 +302,12 @@ def parse_topics(raw):
     return [t.strip().lower() for t in found if 0 < len(t.strip()) <= 30]
 
 
-def minmax(values):
-    """Squeeze scores into a 0-1 range so different models can be mixed fairly."""
-    values = np.asarray(values, dtype=float)
-    span = values.max() - values.min()
-    if span == 0:
-        return np.zeros_like(values)
-    return (values - values.min()) / span
+def top_indices(scores, k):
+    """Positions of the k highest finite scores (NaN and -inf are skipped)."""
+    scores = np.asarray(scores, dtype=float)
+    cleaned = np.where(np.isfinite(scores), scores, -np.inf)
+    order = np.argsort(-cleaned, kind="stable")[:k]
+    return [int(i) for i in order if np.isfinite(cleaned[i])]
 
 
 def go_to(page):
@@ -326,7 +327,7 @@ def surprise(candidates):
 
 def set_user(user_id):
     """Used by the sample-viewer buttons on the Personal Picks page."""
-    st.session_state["user_text"] = user_id
+    st.session_state["user_text"] = str(user_id)
 
 
 # ----------------------------------------------------------------------------
@@ -354,15 +355,13 @@ def build_assets(talks_path, interactions_path):
 
     if "talk_id" not in talks.columns:
         talks["talk_id"] = np.arange(len(talks))
+    talks["talk_id"] = pd.to_numeric(talks["talk_id"]).astype(int)
     talks = talks.drop_duplicates("talk_id").reset_index(drop=True)
 
     talks["topic_list"] = talks["topics"].apply(parse_topics)
 
-    # Feature choice from Task 6 (Experiment 3): title + description + tags
-    talks["features"] = (
-        talks["title"] + " " + talks["description"] + " "
-        + talks["topic_list"].apply(" ".join)
-    )
+    # Same text as Task 9 and Task 10: title + description + tags (Task 6, Experiment 3)
+    talks["features"] = talks["title"] + " " + talks["description"] + " " + talks["topics"]
 
     # ---- interactions (simulated) ----
     inter = pd.read_csv(interactions_path)
@@ -385,27 +384,24 @@ def build_assets(talks_path, interactions_path):
 
     inter = inter[[user_col, talk_col, rating_col]].copy()
     inter.columns = ["user_id", "talk_id", "rating"]
-    inter["user_id"] = inter["user_id"].astype(str).str.strip()
+    inter["talk_id"] = pd.to_numeric(inter["talk_id"], errors="coerce")
     inter["rating"] = pd.to_numeric(inter["rating"], errors="coerce")
-    inter = inter.dropna()
+    inter = inter.dropna()                      # bookmark-only rows have no rating
+    inter["talk_id"] = inter["talk_id"].astype(int)
     inter = inter[inter["talk_id"].isin(talks["talk_id"])]
-    inter = inter.groupby(["user_id", "talk_id"], as_index=False)["rating"].mean()
 
-    # user x talk matrix, missing = 0 (same zero-fill idea as Task 8)
-    matrix_df = (
-        inter.pivot(index="user_id", columns="talk_id", values="rating")
-        .reindex(columns=talks["talk_id"])
-        .fillna(0)
-    )
+    # user x talk matrix over the talks that have ratings (same as Tasks 8 to 10)
+    matrix_df = inter.pivot_table(index="user_id", columns="talk_id",
+                                  values="rating", aggfunc="mean")
+    rated_ids = [int(t) for t in matrix_df.columns]
 
     history = {
-        user: dict(zip(group["talk_id"], group["rating"]))
+        user: {int(t): float(r) for t, r in zip(group["talk_id"], group["rating"])}
         for user, group in inter.groupby("user_id")
     }
 
-    # ---- content model (TF-IDF, computed once) ----
-    vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2),
-                                 min_df=2, max_features=20000)
+    # ---- content model (TF-IDF, computed once; same settings as Task 9) ----
+    vectorizer = TfidfVectorizer(stop_words="english")
     tfidf = vectorizer.fit_transform(talks["features"])
 
     # real subjects only (event / format tags like TEDx are left out)
@@ -417,8 +413,10 @@ def build_assets(talks_path, interactions_path):
         "talks": talks,
         "interactions": inter,
         "history": history,
-        "matrix": matrix_df.to_numpy(dtype=np.float32),
+        "ratings": matrix_df.to_numpy(dtype=float),     # NaN = not rated
         "user_ids": matrix_df.index.tolist(),
+        "rated_ids": rated_ids,
+        "rated_pos": {t: i for i, t in enumerate(rated_ids)},
         "id_to_idx": {tid: i for i, tid in enumerate(talks["talk_id"].tolist())},
         "vectorizer": vectorizer,
         "tfidf": tfidf,
@@ -428,13 +426,13 @@ def build_assets(talks_path, interactions_path):
 
 
 # ----------------------------------------------------------------------------
-# Recommendation logic
+# Recommendation logic (follows Task 9 and the final choice in Task 10)
 # ----------------------------------------------------------------------------
 def similar_talks(talk_idx, n):
     """Content-based: talks whose text looks most like the chosen talk."""
     sims = cosine_similarity(A["tfidf"][talk_idx], A["tfidf"]).ravel()
     sims[talk_idx] = -1  # never recommend the talk itself
-    top = np.argsort(sims)[::-1][:n]
+    top = np.argsort(-sims, kind="stable")[:n]
     best = sims[top].max()
     result = A["talks"].iloc[top].copy()
     # shown as "relative match": the closest talk = 100%, others compared to it
@@ -442,86 +440,120 @@ def similar_talks(talk_idx, n):
     return result
 
 
-def content_scores(ratings, interests):
-    """Score every talk by how close it is to the viewer's taste profile."""
-    profile_parts = []
+def raw_content_scores(ratings, interests):
+    """How much every talk reads like the talks the viewer liked (Task 9, Part A)."""
+    parts = []
 
-    liked_ids = [t for t, r in ratings.items() if r >= LIKE_THRESHOLD and t in A["id_to_idx"]]
-    if not liked_ids and ratings:  # nobody rated 4+, so use their best-rated talks
-        best = sorted(ratings, key=ratings.get, reverse=True)[:3]
-        liked_ids = [t for t in best if t in A["id_to_idx"]]
-    if liked_ids:
-        rows = [A["id_to_idx"][t] for t in liked_ids]
-        profile_parts.append(np.asarray(A["tfidf"][rows].mean(axis=0)))
+    liked = [t for t, r in ratings.items() if r >= LIKE_THRESHOLD and t in A["id_to_idx"]]
+    if liked:
+        rows = [A["id_to_idx"][t] for t in liked]
+        similarity = cosine_similarity(A["tfidf"][rows], A["tfidf"])   # liked talks vs all talks
+        parts.append(similarity.mean(axis=0))                          # average across liked talks
 
-    if interests:
-        profile_parts.append(A["vectorizer"].transform([" ".join(interests)]).toarray())
+    if interests:  # onboarding for new viewers: the topics they picked
+        vector = A["vectorizer"].transform([" ".join(interests)])
+        if vector.nnz > 0:
+            parts.append(cosine_similarity(vector, A["tfidf"]).ravel())
 
-    if not profile_parts:
+    if not parts:
         return None
-    profile = np.mean(profile_parts, axis=0)
-    return minmax(cosine_similarity(profile, A["tfidf"]).ravel())
+    return np.mean(parts, axis=0)
 
 
-def collaborative_scores(ratings, own_row=None):
-    """Score talks using what the most similar viewers rated highly."""
-    vector = np.zeros(A["matrix"].shape[1], dtype=np.float32)
+def raw_collab_scores(ratings, own_row=None):
+    """Predicted rating (1 to 5) for each rated talk, from the most similar viewers (Task 8)."""
+    vector = np.zeros(len(A["rated_ids"]))
     for talk_id, rating in ratings.items():
-        if talk_id in A["id_to_idx"]:
-            vector[A["id_to_idx"][talk_id]] = rating
+        if talk_id in A["rated_pos"]:
+            vector[A["rated_pos"][talk_id]] = rating
     if not vector.any():
         return None
 
-    sims = cosine_similarity(vector.reshape(1, -1), A["matrix"])[0]
+    filled = np.nan_to_num(A["ratings"])                 # missing ratings = 0, as in Task 8
+    sims = cosine_similarity(vector.reshape(1, -1), filled)[0]
     if own_row is not None:
-        sims[own_row] = 0  # a user should not be their own neighbour
-    top = np.argsort(sims)[::-1][:NEIGHBOURS]
-    top = top[sims[top] > 0]
-    if len(top) == 0:
+        sims[own_row] = 0                                # a viewer is not their own neighbour
+    order = np.argsort(-sims, kind="stable")[:NEIGHBOURS]
+    order = order[sims[order] > 0]
+    if len(order) == 0:
         return None
 
-    scores = sims[top] @ A["matrix"][top] / sims[top].sum()
-    return minmax(scores)
+    weights = sims[order][:, None]
+    neighbour_ratings = A["ratings"][order]
+    weighted_sum = np.nansum(neighbour_ratings * weights, axis=0)
+    similarity_sum = (~np.isnan(neighbour_ratings) * weights).sum(axis=0)
+    predicted = np.full(len(A["rated_ids"]), np.nan)
+    np.divide(weighted_sum, similarity_sum, out=predicted, where=similarity_sum > 0)
+    return predicted                                     # NaN = nobody similar rated it
 
 
 def personal_recommendations(ratings, interests, mode, weight, n, own_row=None):
     """Returns (results_dataframe_or_None, message)."""
-    cb = content_scores(ratings, interests)
-    cf = collaborative_scores(ratings, own_row)
+    total = len(A["talks"])
+    seen = [A["id_to_idx"][t] for t in ratings if t in A["id_to_idx"]]
+    unseen = np.ones(total, dtype=bool)
+    unseen[seen] = False
+
+    # content score: best unseen talk = 1 (Task 9)
+    content = None
+    raw_content = raw_content_scores(ratings, interests)
+    if raw_content is not None and unseen.any():
+        best = raw_content[unseen].max()
+        scaled = raw_content / best if best > 0 else raw_content.copy()
+        content = np.where(unseen, scaled, np.nan)
+
+    # collaborative score: predicted rating divided by 5 (Task 9)
+    collab = None
+    predicted = raw_collab_scores(ratings, own_row)
+    if predicted is not None:
+        collab = np.full(total, np.nan)
+        for position, talk_id in enumerate(A["rated_ids"]):
+            idx = A["id_to_idx"][talk_id]
+            if unseen[idx] and not np.isnan(predicted[position]):
+                collab[idx] = predicted[position] / 5.0
+        if np.isnan(collab).all():
+            collab = None
+
     message = ""
-
     if mode == "content":
-        final = cb
-        if final is None:
-            return None, "Content-based picks need at least one interest or one rating."
+        if content is None:
+            return None, ("Content-based picks need at least one interest, or one talk "
+                          f"rated {LIKE_THRESHOLD} or 5.")
+        chosen = top_indices(content, n)
+        scores = content
+
     elif mode == "collab":
-        final = cf
-        if final is None:
-            return None, ("Collaborative picks need at least one rating, because they "
-                          "work by finding viewers with a similar rating history.")
-    else:  # hybrid
-        if cb is not None and cf is not None:
-            final = weight * cf + (1 - weight) * cb
-        elif cb is not None:
-            final = cb
-            message = ("Heads up: with only interests (no ratings) there is nothing for "
-                       "collaborative filtering to compare, so these picks come from "
-                       "the content side alone. Add a few ratings to unlock the full hybrid.")
-        elif cf is not None:
-            final = cf
-            message = "No interests given, so these picks lean on similar viewers only."
-        else:
-            return None, "Please pick at least one interest or rate at least one talk."
+        if collab is None:
+            return None, ("Collaborative picks need at least one rating, because they work by "
+                          "finding viewers with a similar rating history. They can only suggest "
+                          "talks that other viewers have rated.")
+        chosen = top_indices(collab, n)
+        scores = collab
 
-    final = final.copy()
-    for talk_id in ratings:  # hide talks the viewer has already rated
-        if talk_id in A["id_to_idx"]:
-            final[A["id_to_idx"][talk_id]] = -np.inf
-    top = np.argsort(final)[::-1][:n]
-    top = [i for i in top if np.isfinite(final[i])]
+    else:  # hybrid (Task 9, Part C)
+        if content is None and collab is None:
+            return None, ("Please pick at least one interest or rate at least one talk "
+                           f"{LIKE_THRESHOLD} or 5 so we know what you like.")
+        pool = set(top_indices(collab, POOL_SIZE)) if collab is not None else set()
+        pool |= set(top_indices(content, POOL_SIZE)) if content is not None else set()
+        pool = sorted(pool)
 
-    result = A["talks"].iloc[top].copy()
-    result["score"] = final[top]
+        cf_part = np.nan_to_num(collab if collab is not None else np.zeros(total))
+        cb_part = np.nan_to_num(content if content is not None else np.zeros(total))
+        blended = np.full(total, np.nan)
+        blended[pool] = weight * cf_part[pool] + (1 - weight) * cb_part[pool]
+        chosen = top_indices(blended, n)
+        scores = blended
+
+        if collab is None:
+            message = ("Heads up: similar viewers had nothing to add here (no ratings to compare "
+                       "yet), so these picks come from the content side alone. Rate a few talks "
+                       "to unlock the full hybrid.")
+        elif content is None:
+            message = "No liked talks or interests yet, so these picks lean on similar viewers only."
+
+    result = A["talks"].iloc[chosen].copy()
+    result["score"] = scores[chosen]
     return result, message
 
 
@@ -729,24 +761,26 @@ def page_home():
         ("🎬", f"{len(A['talks']):,}", "TED talks"),
         ("🏷️", f"{len(topic_counts):,}", "Topics covered"),
         ("👥", f"{len(A['user_ids']):,}", "Simulated viewers"),
-        ("⭐", f"{len(A['interactions']):,}", "Simulated ratings"),
+        ("⭐", f"{len(A['interactions']):,}", f"Simulated ratings on {len(A['rated_ids'])} talks"),
     ]
     for col, (icon, number, label) in zip(st.columns(4), stats):
         col.markdown(stat_card(icon, number, label), unsafe_allow_html=True)
 
     best = next(r for r in RESULTS[5] if r.get("best"))
     rand = next(r for r in RESULTS[5] if r["short"] == "Random")
+    times_better = int(best["p"] / rand["p"] * 10) / 10     # 2.45 shown as 2.4, as in the Task 10 notebook
     st.write("")
     st.subheader("How well does it work?")
     perf = [
         ("🏆", f"{best['p']:.3f}", "Hybrid Precision@5"),
-        ("🎯", f"{best['h'] * 100:.1f}%", "Viewers with a good pick in their top 5"),
-        ("📈", f"{best['p'] / rand['p']:.1f}×", "More precise than random picks"),
+        ("🎯", f"{best['h'] * 100:.1f}%", "Viewers who got a hidden favourite in their top 5"),
+        ("📈", f"{times_better:.1f}×", "Better than random picks (Precision@5)"),
     ]
     for col, (icon, number, label) in zip(st.columns(3), perf):
         col.markdown(stat_card(icon, number, label), unsafe_allow_html=True)
-    st.caption("From our Task 10 evaluation of the final Hybrid model "
-               "(40% collaborative + 60% content), tested on held-out ratings.")
+    st.caption("From our Task 10 test of the final Hybrid model (40% collaborative + 60% content): "
+               "two liked talks were hidden for each viewer, and the model had to find them among "
+               "the rated talks. The ratings are simulated.")
 
     st.write("")
     st.subheader("How it works in 3 steps")
@@ -839,7 +873,7 @@ def page_similar():
 
 
 def returning_viewer(mode, weight, n):
-    example = ", ".join(A["user_ids"][:3])
+    example = ", ".join(str(u) for u in A["user_ids"][:3])
     user_text = st.text_input("Your user ID", key="user_text",
                               placeholder=f"e.g. {A['user_ids'][0]}").strip()
 
@@ -856,7 +890,7 @@ def returning_viewer(mode, weight, n):
     if not user_text:
         st.warning("Please enter your user ID first.")
         return
-    id_lookup = {u.lower(): u for u in A["user_ids"]}
+    id_lookup = {str(u).lower(): u for u in A["user_ids"]}
     if user_text.lower() not in id_lookup:
         st.error(f"We couldn't find a viewer with ID “{user_text}”. "
                  f"Please check it and try again (for example: {example}).")
@@ -870,7 +904,7 @@ def returning_viewer(mode, weight, n):
         st.warning("This viewer has no ratings yet, so we can't personalise.")
         return
 
-    with st.expander(f"Talks {user_id} rated highest"):
+    with st.expander(f"Talks viewer {user_id} rated highest"):
         titles = A["talks"].set_index("talk_id")["title"]
         for talk_id in sorted(ratings, key=ratings.get, reverse=True)[:5]:
             st.write(f"⭐ {ratings[talk_id]:.0f}  ·  {titles.get(talk_id, talk_id)}")
@@ -1012,13 +1046,13 @@ def page_about():
         st.markdown(feature_card("📚", "Content-based: the bookshelf neighbour",
                                  "Each talk's title, description and tags become numbers "
                                  "(TF-IDF). Talks whose numbers sit close together are "
-                                 "neighbours on the shelf. Like one, and we hand you its "
-                                 "neighbours."), unsafe_allow_html=True)
+                                 "neighbours on the shelf. Like a talk, and we hand you the "
+                                 "neighbours of everything you liked."), unsafe_allow_html=True)
     with c2:
         st.markdown(feature_card("👥", "Collaborative: the friend with your taste",
-                                 "We find viewers whose ratings look like yours and borrow "
-                                 "what they loved that you haven't seen yet. No text needed, "
-                                 "just rating patterns."), unsafe_allow_html=True)
+                                 "We find the 10 viewers whose ratings look most like yours and "
+                                 "borrow what they loved that you haven't seen yet. No text "
+                                 "needed, just rating patterns."), unsafe_allow_html=True)
     with c3:
         st.markdown(feature_card("🤝", "Hybrid: ask both, then blend",
                                  "Both scores are put on the same 0 to 1 scale and mixed: "
@@ -1029,9 +1063,13 @@ def page_about():
     st.write("")
     st.subheader("How well do the models perform?")
     st.markdown(
-        "- **Precision@K:** of the K talks we recommend, how many did the viewer actually like?\n"
-        "- **Recall@K:** of all the talks the viewer would like, how many did we find?\n"
-        "- **Hit rate@K:** how many viewers got at least one good talk in their top K?\n"
+        "- **How we tested:** for every viewer with at least 3 liked talks, we hid 2 of them and "
+        "asked each model to find them. We repeated this on 30 random splits.\n"
+        "- **Precision@K:** of the K talks we recommend, how many were hidden favourites?\n"
+        "- **Recall@K:** of the hidden favourites, how many did we find?\n"
+        "- **Hit rate@K:** how many viewers got at least one hidden favourite in their top K?\n"
+        "- **Why Precision looks low:** with 2 hidden talks and 5 picks, the best possible "
+        "Precision@5 is 0.40. So compare models with the Random baseline, not with 1.0.\n"
         "- **Random** and **Popularity** are simple baselines. A real model has to beat them."
     )
     tab5, tab3 = st.tabs(["Top 5 picks (final)", "Top 3 picks"])
@@ -1041,14 +1079,16 @@ def page_about():
             st.write("")
             st.markdown(f"**Precision@{k} at a glance** (higher is better, grey bars are baselines)")
             st.markdown(metric_bars(RESULTS[k], "p"), unsafe_allow_html=True)
-    st.caption("Scores come from our Task 10 evaluation on held-out ratings, confirmed on fresh splits. "
-               "The ratings are simulated, so read this as proof that the method works, "
-               "not a promise about real viewers.")
+    st.caption("Scores come from our Task 10 evaluation, confirmed on fresh splits. Only the 24 talks "
+               "that have ratings could be judged, because for any other talk we do not know "
+               "whether a viewer would like it. The ratings are simulated, so read this as proof "
+               "that the method works, not a promise about real viewers.")
 
     st.subheader("Why a 40 / 60 blend?")
     st.write("We tried every collaborative weight from 0 (content only) to 1 (collaborative only) "
              "in steps of 0.1. Both Precision and Recall peaked at 0.4, so the hybrid uses "
-             "40% collaborative and 60% content.")
+             "40% collaborative and 60% content. Weights between 0.2 and 0.6 all scored almost "
+             "the same, so the choice is not fragile.")
     st.line_chart(WEIGHT_SWEEP, x="Collaborative weight", y=["Precision@5", "Recall@5"],
                   color=["#E62B1E", "#555555"])
 
@@ -1058,19 +1098,22 @@ def page_about():
              "a few talks first. That is why the “I'm new here” path has those steps.")
 
     st.subheader("How to read the Match %")
-    st.write("The percentage compares the recommended talks with each other. "
-             "100% is the best fit found for you right now, and the rest are measured against it. "
-             "Red topic pills show what a recommendation shares with your taste.")
+    st.write("On the Similar to a Talk page, 100% is the closest talk found and the rest are "
+             "measured against it. On Personal Picks, Content-based is measured against the best "
+             "unseen talk, Collaborative is the predicted rating out of 5, and Hybrid is the "
+             "blend of both. Red topic pills show what a recommendation shares with your taste.")
 
     st.subheader("Honest limitations")
     st.markdown(
         "- **Simulated ratings:** the viewer ratings were generated for this project, "
         "not collected from real people.\n"
+        "- **Small data:** 24 simulated viewers and 164 ratings, and only 24 talks have ratings. "
+        "So the collaborative model can only suggest those 24 talks, while the content model "
+        "searches all 4,005.\n"
         "- **Cold start:** with zero history no model beat random, so new viewers go through "
         "a quick onboarding (interests or a few ratings).\n"
-        "- **Sparse data:** most viewers rate only a handful of the 4,000+ talks, "
-        "which limits collaborative filtering.\n"
-        "- **Text-only understanding:** the content model reads words, not tone or delivery."
+        "- **Text-only understanding:** the content model reads words, not tone or delivery.\n"
+        "- **Offline scores only:** they do not measure real viewer satisfaction."
     )
     footer()
 

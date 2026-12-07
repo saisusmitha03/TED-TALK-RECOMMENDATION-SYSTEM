@@ -7,7 +7,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-TF--IDF-F7931E?logo=scikitlearn&logoColor=white)
-![Status](https://img.shields.io/badge/Tasks%201--11-completed-2ea44f)
+![Status](https://img.shields.io/badge/Tasks%201--12-completed-2ea44f)
 
 **Author:** Mutyala Sai Susmitha · Infosys Springboard Internship Project
 
@@ -27,9 +27,10 @@
 8. [Datasets](#datasets)
 9. [Task-by-Task Summary](#task-by-task-summary)
 10. [Evaluation in Detail](#evaluation-in-detail)
-11. [Limitations](#limitations)
-12. [Future Improvements](#future-improvements)
-13. [Acknowledgements](#acknowledgements)
+11. [Testing and Documentation (Task 12)](#testing-and-documentation-task-12)
+12. [Limitations](#limitations)
+13. [Future Improvements](#future-improvements)
+14. [Acknowledgements](#acknowledgements)
 
 ---
 
@@ -148,6 +149,7 @@ The browser opens automatically. If it doesn't, go to <http://localhost:8501>. K
 Susmitha/
 ├── app.py                                   Streamlit application (Task 11)
 ├── requirements.txt                         Python packages
+├── requirements-dev.txt                     adds pytest for the tests (Task 12)
 ├── README.md
 ├── .gitignore
 ├── .streamlit/
@@ -155,6 +157,7 @@ Susmitha/
 ├── data/
 │   ├── raw/ted_talks.csv                    original dataset, never modified
 │   ├── processed/ted_talks_cleaned.csv      cleaned dataset
+│   ├── processed/ted_talks_app.csv         slim copy the app reads, 9 columns (Task 12)
 │   └── interaction/
 │       ├── user_interactions.csv            simulated ratings and reactions (Task 7)
 │       └── user_preferences.csv             favourite interest of each simulated viewer
@@ -169,6 +172,8 @@ Susmitha/
 │   ├── 08_collaborative_filtering.ipynb
 │   ├── 09_hybrid_recommendation.ipynb
 │   └── 10_model_evaluation.ipynb
+├── tests/                                   automated tests (Task 12)
+├── docs/                                    technical documentation, manual test log (Task 12)
 ├── reports/                                 PDF and CSV result files from Tasks 7 and 10
 └── screenshots/                             app screenshots (Task 11)
 ```
@@ -205,6 +210,7 @@ Susmitha/
 | 9. Hybrid model | Weighted blend of content and collaborative scores | `09_hybrid_recommendation` |
 | 10. Evaluation and optimization | Baselines, Precision/Recall/Hit rate, weight tuning, cold-start test | `10_model_evaluation` |
 | 11. Streamlit app | Working app with search, interests, ratings, all three models, input checks | `app.py` |
+| 12. Testing and documentation | 100 automated tests, 20-case manual test log, technical documentation (deployment after review) | `12_testing` |
 
 <details>
 <summary><b>Findings for Tasks 2 to 9 (click to expand)</b></summary>
@@ -296,6 +302,38 @@ Precision rose to 0.4 and then fell. Between weights 0.2 and 0.6 it stays betwee
 **Cold start.** For brand-new viewers none of the models gave a meaningful advantage over random guessing, and a popularity fallback did worse than Random. This is why the app uses onboarding (interests or a few ratings).
 
 **Scope of these numbers.** Only the 24 talks with ratings can be judged, because an unrated talk is unknown, not irrelevant. The app follows the same Task 9 and Task 10 method (0.4 / 0.6 blend, 10 neighbours, title + description + tags, top 20 from each model before blending). The collaborative part can only suggest the 24 rated talks, while the content part searches all 4,005 talks.
+
+---
+
+## Testing and Documentation (Task 12)
+
+**Deployment status:** not deployed yet. The live link will be added here after the mentor's review.
+
+**What was done**
+- Tested the app with different users: returning viewers (IDs 1 to 24), new viewers (interests and ratings) and casual browsers.
+- Tested valid and invalid input: unknown, empty and strange user IDs, empty selections, missing data files.
+- Verified the recommendations: a talk is never recommended to itself, rated talks are hidden, scores stay between 0 and 1, and results are repeatable.
+- Checked that Streamlit and the models work together by clicking through every page with Streamlit's `AppTest`.
+- Fixed a bug found during testing: a talk with an empty topic list showed a "[]" topic pill (`parse_topics` in `app.py`).
+- Improved usability: the user-ID box now has a help tip with example IDs, and the "unknown ID" message points to the sample buttons.
+- Added a slim data file for hosting (`data/processed/ted_talks_app.csv`, the 9 columns the app uses, about 2.5 MB). The full cleaned file is unchanged.
+
+| What | Where |
+|---|---|
+| 100 automated tests (data, helpers, three models, invalid input, usability, Streamlit click-through) | `tests/` |
+| Test notebook with example outputs | `notebooks/12_testing.ipynb` |
+| Manual test log (20 cases, different users and inputs) | `docs/MANUAL_TEST_LOG.md` |
+| Technical documentation | `docs/TECHNICAL_DOCUMENTATION.md` |
+| Test screenshots | `screenshots/` (files starting with `t12_`) |
+
+**Run the tests**
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -v
+```
+
+**Deployment:** planned for Streamlit Community Cloud after the mentor's review. Main file: `app.py`.
 
 ---
 

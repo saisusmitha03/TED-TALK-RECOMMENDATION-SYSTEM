@@ -29,7 +29,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 st.set_page_config(page_title="TED Talks Recommender", page_icon="🎤", layout="wide")
 
 BASE_DIR = Path(__file__).resolve().parent
-TALKS_FILE = "data/processed/ted_talks_cleaned.csv"
+TALKS_FILE = "data/processed/ted_talks_app.csv"
 INTERACTIONS_FILE = "data/interaction/user_interactions.csv"
 
 AUTHOR = "Mutyala Sai Susmitha"                          # shown in the footer
@@ -298,7 +298,7 @@ def parse_topics(raw):
     raw = str(raw)
     found = re.findall(r"'([^']+)'", raw)
     if not found:
-        found = [t for t in re.split(r"[,;|]", raw)]
+        found = [t for t in re.split(r"[,;|]", raw.strip("[] "))]
     return [t.strip().lower() for t in found if 0 < len(t.strip()) <= 30]
 
 
@@ -875,7 +875,8 @@ def page_similar():
 def returning_viewer(mode, weight, n):
     example = ", ".join(str(u) for u in A["user_ids"][:3])
     user_text = st.text_input("Your user ID", key="user_text",
-                              placeholder=f"e.g. {A['user_ids'][0]}").strip()
+                              placeholder=f"e.g. {A['user_ids'][0]}",
+                              help=f"Every viewer has an ID. For example: {example}.").strip()
 
     st.caption("No ID handy? Click a sample viewer:")
     for col, uid in zip(st.columns(4), A["user_ids"][:4]):
@@ -893,7 +894,8 @@ def returning_viewer(mode, weight, n):
     id_lookup = {str(u).lower(): u for u in A["user_ids"]}
     if user_text.lower() not in id_lookup:
         st.error(f"We couldn't find a viewer with ID “{user_text}”. "
-                 f"Please check it and try again (for example: {example}).")
+                 f"Please check it and try again (for example: {example}), "
+                 f"or click one of the “Use” sample buttons above.")
         return
 
     user_id = id_lookup[user_text.lower()]

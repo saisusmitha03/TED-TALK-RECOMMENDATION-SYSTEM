@@ -31,6 +31,7 @@
 12. [Limitations](#limitations)
 13. [Future Improvements](#future-improvements)
 14. [Acknowledgements](#acknowledgements)
+15. [License](#license)
 
 ---
 
@@ -364,3 +365,12 @@ python -m pytest -v
 ## Acknowledgements
 
 Talk data from the TED Ultimate Dataset on Kaggle. TED Talks and their content belong to TED Conferences LLC and the speakers. Built with Python, pandas, NumPy, scikit-learn and Streamlit as part of the Infosys Springboard Internship Program.
+
+
+---
+
+## License
+
+The source code is released under the [MIT License](LICENSE).
+The TED talk data comes from a public dataset and stays subject to TED's and the dataset's own terms.
+The MIT License covers the code only.

@@ -211,7 +211,7 @@ Susmitha/
 | 9. Hybrid model | Weighted blend of content and collaborative scores | `09_hybrid_recommendation` |
 | 10. Evaluation and optimization | Baselines, Precision/Recall/Hit rate, weight tuning, cold-start test | `10_model_evaluation` |
 | 11. Streamlit app | Working app with search, interests, ratings, all three models, input checks | `app.py` |
-| 12. Testing and documentation | 100 automated tests, 20-case manual test log, technical documentation (deployment after review) | `12_testing` |
+| 12. Testing and documentation | 100 automated tests, 20-case manual test log, technical documentation, live deployment | `12_testing` |
 
 <details>
 <summary><b>Findings for Tasks 2 to 9 (click to expand)</b></summary>
@@ -308,7 +308,9 @@ Precision rose to 0.4 and then fell. Between weights 0.2 and 0.6 it stays betwee
 
 ## Testing and Documentation (Task 12)
 
-**Deployment status:** not deployed yet. The live link will be added here after the mentor's review.
+**Live app:** [https://ted-talks-susmi.streamlit.app/](https://ted-talks-susmi.streamlit.app/)
+
+**Demo video:** [https://drive.google.com/file/d/1fBNoSL78LPapqeikbT1XAToZ36N7CvEC/view?usp=sharing](https://drive.google.com/file/d/1fBNoSL78LPapqeikbT1XAToZ36N7CvEC/view?usp=sharing)
 
 **What was done**
 - Tested the app with different users: returning viewers (IDs 1 to 24), new viewers (interests and ratings) and casual browsers.
@@ -334,7 +336,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -v
 ```
 
-**Deployment:** planned for Streamlit Community Cloud after the mentor's review. Main file: `app.py`.
+**Deployment:** deployed on Streamlit Community Cloud from this repository (main file `app.py`).
 
 ---
 

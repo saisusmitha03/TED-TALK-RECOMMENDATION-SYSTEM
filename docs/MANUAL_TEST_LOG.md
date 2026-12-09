@@ -24,7 +24,7 @@ Fill the last column with PASS or FAIL. Real viewer IDs in your data: 1, 2, 3
 | 16 | New viewer                   | Click Add without picking a talk                                 | Warning asking to pick a talk first                      | PASS |
 | 17 | New viewer                   | Add a rating, then click Clear my ratings                        | Ratings list becomes empty                               | PASS |
 | 18 | Hybrid weight                | Advanced settings, move weight to 0 and then to 1                | Picks change, no crash                                   | PASS |
-| 19 | Phone user                   | Open the deployed link on a phone (after deployment; write PENDING for now)                                | Page readable, buttons usable                            | PENDING |
+| 19 | Phone user                   | Open the deployed link on a phone                                | Page readable, buttons usable                            | PENDING |
 | 20 | How It Works                 | Read the page                                                    | Results table and limitations are shown                  | PASS |
 
 ## Bugs found and fixed

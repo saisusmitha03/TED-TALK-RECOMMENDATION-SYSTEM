@@ -62,7 +62,7 @@ This was repeated on 30 random splits. Hybrid reached Precision@5 = 0.272, about
 - Usability improvements: a help tip on the user-ID box, and an unknown-ID message that points to the sample buttons (`tests/test_usability.py`).
 
 ## 9. Deployment
-Planned for Streamlit Community Cloud after the mentor's review (not deployed yet). Main file: `app.py`. Packages: `requirements.txt`.
+Deployed on Streamlit Community Cloud (https://ted-talks-susmi.streamlit.app/). Main file: `app.py`. Packages: `requirements.txt`.
 
 ## 10. Limitations and future work
 Simulated ratings; only 24 rated talks; no real cold-start solution; text-only understanding.
